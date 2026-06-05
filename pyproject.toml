@@ -1,0 +1,27 @@
+[project]
+name = "money-tracker"
+version = "0.1.0"
+description = "Offline Android expense tracker built with Flet."
+requires-python = ">=3.12"
+dependencies = [
+    "flet==0.85.2",
+    "openpyxl==3.1.5",
+    "flet-camera==0.85.2",
+    "flet-permission-handler==0.85.2",
+]
+
+[tool.flet]
+# Used by `flet build` when packaging the Android app.
+org = "com.moneytracker"
+product = "Money Tracker"
+company = "Money Tracker"
+
+[tool.flet.app]
+path = "."
+module = "main"
+
+# Lets the app store the DB / exports / images in a top-level, user-browsable
+# folder (/storage/emulated/0/MoneyTracker). Requested at runtime as
+# "All files access". Without it, storage falls back to the app-private dir.
+[tool.flet.android.permission]
+"android.permission.MANAGE_EXTERNAL_STORAGE" = true

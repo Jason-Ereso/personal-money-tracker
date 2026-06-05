@@ -1,0 +1,4 @@
+flet==0.85.2
+openpyxl==3.1.5
+flet-camera==0.85.2
+flet-permission-handler==0.85.2

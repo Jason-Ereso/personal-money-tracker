@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Flet build output
+build/
+storage/
+
+# App data (local SQLite DB + uploaded images)
+*.db
+*.sqlite3
+data/
+images/
+
+# OS / editor
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local agent / tooling settings
+.claude/
+
+# Source photo for the app icon (the build uses assets/icon.png)
+/chaewon paldo 59.jpg
