@@ -100,7 +100,9 @@ class ReportsView:
             expand=True,
             scroll=ft.ScrollMode.AUTO,
             controls=[
-                ft.Text("Reports & Export", size=24, weight=ft.FontWeight.BOLD),
+                # Small top gap so the Date range field's floating label isn't
+                # clipped against the app bar (the screen title was removed).
+                ft.Container(height=4),
                 self._range,
                 ft.Row(
                     spacing=8,
