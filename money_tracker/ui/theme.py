@@ -8,7 +8,20 @@ SEED_COLOR = ft.Colors.GREEN
 
 
 def build_theme() -> ft.Theme:
-    return ft.Theme(color_scheme_seed=SEED_COLOR)
+    return ft.Theme(
+        color_scheme_seed=SEED_COLOR,
+        # Hide the scrollbar everywhere; content still scrolls by drag/fling.
+        scrollbar_theme=ft.ScrollbarTheme(
+            thickness=0,
+            thumb_visibility=False,
+            track_visibility=False,
+            thumb_color={
+                ft.ControlState.DEFAULT: ft.Colors.TRANSPARENT,
+                ft.ControlState.HOVERED: ft.Colors.TRANSPARENT,
+                ft.ControlState.DRAGGED: ft.Colors.TRANSPARENT,
+            },
+        ),
+    )
 
 
 def to_theme_mode(value: str) -> ft.ThemeMode:
