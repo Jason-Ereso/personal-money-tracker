@@ -9,11 +9,12 @@ venv/
 build/
 storage/
 
-# App data (local SQLite DB + uploaded images)
+# App data (local SQLite DB + uploaded images). Anchored to the repo root so
+# they don't match the source package money_tracker/data/ or any source images.
 *.db
 *.sqlite3
-data/
-images/
+/data/
+/images/
 
 # OS / editor
 .vscode/
