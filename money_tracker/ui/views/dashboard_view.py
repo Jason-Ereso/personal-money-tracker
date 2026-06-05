@@ -8,14 +8,13 @@ table, so the layout survives restarts.
 from __future__ import annotations
 
 import logging
-import math
 from datetime import date
 from typing import Dict, List, Tuple
 
 import flet as ft
 import flet.canvas as cv
-from flet.controls.painting import Paint
 
+from money_tracker.ui import charts
 from money_tracker.data.repositories.accounts import AccountRepository
 from money_tracker.data.repositories.categories import CategoryRepository
 from money_tracker.data.repositories.preferences import PreferencesRepository
@@ -42,18 +41,7 @@ _MASK_TEXT = "••••••"
 _CHART_DAYS = 7
 _CHART_HEIGHT = 130  # px of plotting area for the tallest bar
 
-# Donut chart geometry + a fixed slice palette (top 5 + "Other").
-_PIE_SIZE = 150  # px square
-_PIE_HOLE = 0.55  # inner radius as a fraction of the outer
-_PIE_TOP_N = 5
-_PIE_COLORS = [
-    ft.Colors.GREEN_400,
-    ft.Colors.BLUE_400,
-    ft.Colors.ORANGE_400,
-    ft.Colors.PURPLE_400,
-    ft.Colors.TEAL_400,
-    ft.Colors.GREY_400,  # "Other"
-]
+_PIE_SIZE = 150  # px square (donut drawing lives in money_tracker.ui.charts)
 
 
 class DashboardView:
@@ -398,83 +386,13 @@ class DashboardView:
     def _rebuild_pie(self) -> None:
         first_of_month = date.today().replace(day=1)
         totals = self._transactions.category_totals(start=first_of_month)
-        slices = self._group_slices(totals)
-        if not slices:
-            self._pie_canvas.shapes = []
-            self._pie_legend.controls = [
-                ft.Text("No spending this month.", size=12, color=ft.Colors.GREY_500)
-            ]
-            return
-        grand = sum(amount for _, amount in slices)
-        self._pie_canvas.shapes = self._donut_shapes(slices, grand)
-        self._pie_legend.controls = [
-            self._legend_row(name, amount, amount / grand, color)
-            for (name, amount), color in zip(slices, _PIE_COLORS)
-        ]
-
-    @staticmethod
-    def _group_slices(totals: List[tuple]) -> List[tuple]:
-        """Top N categories as-is, remainder folded into a single 'Other'."""
-        if len(totals) <= _PIE_TOP_N:
-            return list(totals)
-        head = list(totals[:_PIE_TOP_N])
-        other = sum(amount for _, amount in totals[_PIE_TOP_N:])
-        if other > 0:
-            head.append(("Other", other))
-        return head
-
-    def _donut_shapes(self, slices: List[tuple], grand: float) -> List[cv.Shape]:
-        outer = _PIE_SIZE / 2
-        inner = outer * _PIE_HOLE
-        thickness = outer - inner
-        mid_r = (outer + inner) / 2  # arc centerline
-        box = _PIE_SIZE / 2 - mid_r  # inset so the stroked ring fits the canvas
-        side = mid_r * 2
-        shapes: List[cv.Shape] = []
-        start = -math.pi / 2  # 12 o'clock
-        for (_, amount), color in zip(slices, _PIE_COLORS):
-            sweep = (amount / grand) * 2 * math.pi if grand else 0.0
-            shapes.append(
-                cv.Arc(
-                    box,
-                    box,
-                    side,
-                    side,
-                    start,
-                    sweep,
-                    use_center=False,
-                    paint=Paint(
-                        color=color,
-                        style=ft.PaintingStyle.STROKE,
-                        stroke_width=thickness,
-                    ),
-                )
-            )
-            start += sweep
-        return shapes
-
-    def _legend_row(
-        self, name: str, amount: float, fraction: float, color: str
-    ) -> ft.Control:
-        return ft.Row(
-            spacing=8,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            controls=[
-                ft.Container(width=10, height=10, border_radius=2, bgcolor=color),
-                ft.Text(
-                    name,
-                    size=12,
-                    expand=True,
-                    max_lines=1,
-                    overflow=ft.TextOverflow.ELLIPSIS,
-                ),
-                ft.Text(f"{int(round(fraction * 100))}%", size=12, color=ft.Colors.GREY_600),
-                ft.Text(
-                    format_currency(amount, self._currency),
-                    size=12,
-                    weight=ft.FontWeight.W_600,
-                ),
-            ],
+        charts.render_donut(
+            self._pie_canvas,
+            self._pie_legend,
+            totals,
+            lambda v: format_currency(v, self._currency),
+            size=_PIE_SIZE,
+            empty_text="No spending this month.",
         )
 
     def _rebuild_chart(self) -> None:

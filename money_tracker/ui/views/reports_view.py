@@ -12,7 +12,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import flet as ft
+import flet.canvas as cv
 
+from money_tracker.ui import charts
 from money_tracker.data.repositories.accounts import AccountRepository
 from money_tracker.data.repositories.categories import CategoryRepository
 from money_tracker.data.repositories.settings import SettingsRepository
@@ -21,6 +23,8 @@ from money_tracker.services import export as export_service
 from money_tracker.utils.formatting import format_currency
 
 log = logging.getLogger(__name__)
+
+_REPORT_PIE_SIZE = 140  # px square for the reports donut
 
 _RANGES: List[Tuple[str, str]] = [
     ("all", "All time"),
@@ -81,6 +85,47 @@ class ReportsView:
         )
         self._feedback = ft.Text(visible=False, selectable=True)
 
+        # Collapsible charts: a category donut + a spending-over-time bar chart,
+        # both driven by the active filters.
+        self._charts_open = False
+        self._charts_toggle = ft.TextButton(
+            content="▸  Charts", on_click=self._toggle_charts
+        )
+        self._chart_canvas = cv.Canvas(
+            width=_REPORT_PIE_SIZE, height=_REPORT_PIE_SIZE
+        )
+        self._chart_legend = ft.Column(spacing=6, expand=True)
+        self._donut_section = ft.Column(
+            spacing=6,
+            controls=[
+                ft.Text(
+                    "By category", size=13, weight=ft.FontWeight.W_600,
+                    color=ft.Colors.GREY_600,
+                ),
+                ft.Row(
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=16,
+                    controls=[self._chart_canvas, self._chart_legend],
+                ),
+            ],
+        )
+        self._bars_holder = ft.Container()
+        self._time_section = ft.Column(
+            spacing=6,
+            controls=[
+                ft.Text(
+                    "Spending over time", size=13, weight=ft.FontWeight.W_600,
+                    color=ft.Colors.GREY_600,
+                ),
+                self._bars_holder,
+            ],
+        )
+        self._charts_body = ft.Column(
+            spacing=16,
+            visible=False,
+            controls=[self._donut_section, self._time_section],
+        )
+
         export_buttons = ft.Row(
             wrap=True,
             spacing=8,
@@ -123,6 +168,10 @@ class ReportsView:
                             ],
                         ),
                     )
+                ),
+                ft.Column(
+                    spacing=8,
+                    controls=[self._charts_toggle, self._charts_body],
                 ),
                 ft.Text("Export", size=16, weight=ft.FontWeight.BOLD),
                 export_buttons,
@@ -229,7 +278,57 @@ class ReportsView:
             sub += f"  ·  {others} transfer/refund"
         self._summary_sub.value = sub
         self._rebuild_preview(rows)
+        self._rebuild_charts()
         self._safe_update(self.control)
+
+    # --- charts --------------------------------------------------------------
+    def _toggle_charts(self, _: ft.ControlEvent) -> None:
+        self._charts_open = not self._charts_open
+        self._charts_body.visible = self._charts_open
+        self._charts_toggle.content = "▾  Charts" if self._charts_open else "▸  Charts"
+        self._safe_update(self.control)
+
+    def _bucket_for(self, start: Optional[date], end: Optional[date]) -> str:
+        if start is None:  # "All time" — usually long, so coarse buckets
+            return "month"
+        span = ((end or date.today()) - start).days
+        if span <= 31:
+            return "day"
+        if span <= 182:
+            return "week"
+        return "month"
+
+    def _rebuild_charts(self) -> None:
+        start, end = self._date_range()
+        account_id = self._selected_id(self._account)
+        category_id = self._selected_id(self._category)
+        money = lambda v: format_currency(v, self._currency)  # noqa: E731
+
+        # Donut breaks down spending by category; pointless when one category is
+        # filtered, so hide it then.
+        if category_id is None:
+            self._donut_section.visible = True
+            totals = self._transactions.category_totals(
+                start=start, end=end, account_id=account_id
+            )
+            charts.render_donut(
+                self._chart_canvas,
+                self._chart_legend,
+                totals,
+                money,
+                size=_REPORT_PIE_SIZE,
+            )
+        else:
+            self._donut_section.visible = False
+
+        series = self._transactions.spending_over_time(
+            start=start,
+            end=end,
+            account_id=account_id,
+            category_id=category_id,
+            bucket=self._bucket_for(start, end),
+        )
+        self._bars_holder.content = charts.bar_chart(series, money, height=120)
 
     _COLLAPSED_LIMIT = 5
 

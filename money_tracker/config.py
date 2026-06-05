@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 APP_NAME = "Money Tracker"
-APP_VERSION = "0.2.5"
+APP_VERSION = "0.3.0"
 
 DEFAULT_CURRENCY = "PHP"
 DEFAULT_DAILY_LIMIT = 0.0  # 0 == disabled
