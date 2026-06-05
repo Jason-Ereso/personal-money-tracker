@@ -43,7 +43,20 @@ Cross-cutting: config (paths) + core (logging -> Admin Console)
   categories, transactions, account_log, settings, preferences.
 - **services** — `export.py` (csv/json/html via stdlib, xlsx via openpyxl, pdf via `pdf.py`),
   `pdf.py` (Courier base-14 PDF table writer).
-- **ui** — `app_shell.py` (bottom NavigationBar + view switching), `theme.py`, `views/`.
+- **ui** — `app_shell.py` (bottom NavigationBar + view switching), `theme.py`, `charts.py`,
+  `views/`.
+
+## Charts (no native deps)
+
+Flet 0.85 ships **no chart controls** (`ft.PieChart`/`BarChart`/`LineChart` don't exist) and
+matplotlib is banned (native deps). Charts are hand-drawn in
+[money_tracker/ui/charts.py](money_tracker/ui/charts.py), shared by the dashboard and reports:
+- **Donut** — stroked `flet.canvas` arcs form a ring; one `cv.Arc(..., use_center=False,
+  paint=Paint(style=STROKE, stroke_width=thickness))` per slice, angles in radians from `-pi/2`.
+- **Bar chart** — plain Containers sized by value.
+
+Both take a `money` formatter so they stay currency-agnostic. `flet.canvas` works in the APK.
+Time-series buckets (day/week/month) come from `TransactionRepository.spending_over_time`.
 
 ## Flet 0.85.2 API quirks (the ones that bite)
 
