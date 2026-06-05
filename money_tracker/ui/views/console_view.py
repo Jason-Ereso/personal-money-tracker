@@ -41,18 +41,10 @@ class ConsoleView:
             on_select=self._on_filter_change,
         )
 
-        # Title on its own line; the filter + actions sit on a second row so a
-        # narrow phone screen never wraps the heading.
+        # The app bar names the screen; just the filter + action row here.
         toolbar = ft.Column(
             spacing=8,
             controls=[
-                ft.Text(
-                    "Admin Console",
-                    size=20,
-                    weight=ft.FontWeight.BOLD,
-                    max_lines=1,
-                    overflow=ft.TextOverflow.ELLIPSIS,
-                ),
                 ft.Row(
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[

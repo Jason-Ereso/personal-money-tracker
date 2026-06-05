@@ -45,6 +45,9 @@ class AppShell:
         self._page = page
         self._settings = settings
         self._index = 0
+        # App-bar title tracks the active screen (matches the nav labels below).
+        self._titles = ["Home", "Add Expense", "Accounts", "Reports", "Console"]
+        self._title_text = ft.Text(self._titles[0], size=40, weight=ft.FontWeight.BOLD)
 
         # One instance per screen (order matches the NavigationBar destinations).
         self._views = [
@@ -80,7 +83,7 @@ class AppShell:
 
     def mount(self) -> None:
         self._page.appbar = ft.AppBar(
-            title=ft.Text(APP_NAME),
+            title=self._title_text,
             center_title=False,
             actions=[
                 ft.IconButton(
@@ -104,6 +107,8 @@ class AppShell:
         self._index = index
         self._body.content = self._views[index].control
         self._body.update()
+        self._title_text.value = self._titles[index]
+        self._title_text.update()
         self._refresh_current(index)
         log.debug("Navigated to view #%d", index)
 

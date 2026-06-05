@@ -57,28 +57,16 @@ class AccountsView:
 
         self._list = ft.Column(spacing=12, scroll=ft.ScrollMode.AUTO, expand=True)
         self._total = ft.Text("—", size=22, weight=ft.FontWeight.BOLD)
-
+        
         header = ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            controls=[
-                ft.Text("Accounts", size=24, weight=ft.FontWeight.BOLD),
-                ft.Row(
-                    spacing=4,
-                    controls=[
-                        ft.IconButton(
-                            icon=ft.Icons.SWAP_HORIZ,
-                            tooltip="Transfer between accounts",
-                            on_click=lambda _: self._open_transfer_dialog(),
-                        ),
-                        ft.FilledButton(
-                            content="Add",
-                            icon=ft.Icons.ADD,
-                            on_click=lambda _: self._open_add_dialog(),
-                        ),
-                    ],
-                ),
-            ],
-        )
+        spacing=10,
+        controls=[
+            ft.FilledButton(content="Transfer", icon=ft.Icons.SWAP_HORIZ,
+                            expand=True, on_click=lambda _: self._open_transfer_dialog()),
+            ft.FilledButton(content="Add", icon=ft.Icons.ADD,
+                            expand=True, on_click=lambda _: self._open_add_dialog()),
+        ],
+        ) 
         total_card = ft.Card(
             content=ft.Container(
                 padding=16,

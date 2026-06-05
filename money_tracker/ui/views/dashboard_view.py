@@ -35,8 +35,9 @@ _WIDGETS: List[Tuple[str, str]] = [
     ("expenses_chart", "Expenses chart (7 days)"),
     ("recent_expenses", "Recent expenses"),
 ]
-_PREF_KEY = "dashboard_widgets"
-_MASK_KEY = "balance_masked"  # "1" / "0": hide balances behind the eye toggle
+_PREF_KEY = "dashboard_widgets"  # JSON {key: visible}
+_ORDER_KEY = "dashboard_order"  # JSON [key, ...] — user-chosen widget order
+_MASK_KEY = "mask_state"  # JSON {"total":bool, "spent":bool, "accounts":{id:bool}}
 _MASK_TEXT = "••••••"
 _CHART_DAYS = 7
 _CHART_HEIGHT = 130  # px of plotting area for the tallest bar
@@ -72,7 +73,10 @@ class DashboardView:
         self._settings = settings
         self._prefs = preferences
         self._currency = "PHP"
-        self._masked = False  # loaded from prefs in refresh()
+        # Per-item mask state (loaded from prefs in refresh()).
+        self._mask_total = False
+        self._mask_spent = False
+        self._mask_accounts: Dict[str, bool] = {}
 
         self._total = ft.Text("—", size=36, weight=ft.FontWeight.BOLD)
         self._subtitle = ft.Text(color=ft.Colors.GREY_600)
@@ -83,12 +87,57 @@ class DashboardView:
         self._pie_canvas = cv.Canvas(width=_PIE_SIZE, height=_PIE_SIZE)
         self._pie_legend = ft.Column(spacing=6, expand=True)
 
+        # Eye toggle for the total balance only.
+        self._total_eye = ft.IconButton(
+            icon=ft.Icons.VISIBILITY_OUTLINED,
+            icon_size=20,
+            tooltip="Hide total balance",
+            on_click=lambda _: self._toggle_total(),
+        )
+
+        # Spent-today widget now carries the daily-limit color + progress bar.
+        self._spent_eye = ft.IconButton(
+            icon=ft.Icons.VISIBILITY_OUTLINED,
+            icon_size=20,
+            tooltip="Hide amount",
+            on_click=lambda _: self._toggle_spent(),
+        )
+        self._spent_bar = ft.ProgressBar(
+            value=0, visible=False, border_radius=3, bar_height=6
+        )
+        self._spent_limit_text = ft.Text(size=11, color=ft.Colors.GREY_500, visible=False)
+
         # Each widget is one top-level control whose .visible we toggle.
         self._widgets: Dict[str, ft.Control] = {
             "total_balance": self._card(
-                "Total balance", ft.Column([self._total, self._subtitle], spacing=4)
+                "Total balance",
+                ft.Column(
+                    spacing=4,
+                    controls=[
+                        ft.Row(
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[self._total, self._total_eye],
+                        ),
+                        self._subtitle,
+                    ],
+                ),
             ),
-            "spent_today": self._card("Spent today", self._today),
+            "spent_today": self._card(
+                "Spent today",
+                ft.Column(
+                    spacing=6,
+                    controls=[
+                        ft.Row(
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[self._today, self._spent_eye],
+                        ),
+                        self._spent_bar,
+                        self._spent_limit_text,
+                    ],
+                ),
+            ),
             "balance_per_account": self._card(
                 "Balance per account", self._per_account
             ),
@@ -112,49 +161,15 @@ class DashboardView:
             ),
         }
 
-        # Top-right spending-limit pill (hidden until a daily limit is set).
-        self._limit_label = ft.Text(size=12, weight=ft.FontWeight.W_600)
-        self._limit_bar = ft.Container(height=4, border_radius=2, width=0)
-        self._limit_bar_track = ft.Container(
-            height=4,
-            width=72,
-            border_radius=2,
-            bgcolor=ft.Colors.with_opacity(0.15, ft.Colors.ON_SURFACE),
-            content=ft.Row(controls=[self._limit_bar], spacing=0),
-        )
-        self._limit_pill = ft.Container(
-            visible=False,
-            padding=ft.Padding(left=10, top=6, right=10, bottom=6),
-            border_radius=14,
-            content=ft.Column(
-                spacing=3,
-                horizontal_alignment=ft.CrossAxisAlignment.END,
-                controls=[self._limit_label, self._limit_bar_track],
-            ),
-        )
-        self._eye_btn = ft.IconButton(
-            icon=ft.Icons.VISIBILITY_OUTLINED,
-            tooltip="Hide balances",
-            on_click=lambda _: self._toggle_mask(),
-        )
-
-        header = ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+        # Dashboard-specific controls (the app bar already names the screen).
+        self._header = ft.Row(
+            alignment=ft.MainAxisAlignment.END,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
-                ft.Text("Dashboard", size=24, weight=ft.FontWeight.BOLD),
-                ft.Row(
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                    spacing=2,
-                    controls=[
-                        self._limit_pill,
-                        self._eye_btn,
-                        ft.IconButton(
-                            icon=ft.Icons.TUNE,
-                            tooltip="Customize widgets",
-                            on_click=lambda _: self._open_customize_dialog(),
-                        ),
-                    ],
+                ft.IconButton(
+                    icon=ft.Icons.TUNE,
+                    tooltip="Customize widgets",
+                    on_click=lambda _: self._open_customize_dialog(),
                 ),
             ],
         )
@@ -162,7 +177,7 @@ class DashboardView:
             spacing=16,
             scroll=ft.ScrollMode.AUTO,
             expand=True,
-            controls=[header, *(self._widgets[k] for k, _ in _WIDGETS)],
+            controls=[self._header, *(self._widgets[k] for k, _ in _WIDGETS)],
         )
 
     # --- construction helpers ------------------------------------------------
@@ -223,56 +238,85 @@ class DashboardView:
     def refresh(self) -> None:
         settings = self._settings.get()
         self._currency = settings.currency
-        self._masked = self._prefs.get(_MASK_KEY, "0") == "1"
-        self._sync_eye_icon()
+        self._load_mask()
 
         total = self._accounts.total_balance()
         accounts = self._accounts.list()
         spent_today = self._transactions.total_spent_on()
 
-        self._total.value = self._money(total)
+        self._total.value = self._fmt(total, self._mask_total)
+        self._sync_eye(self._total_eye, self._mask_total)
         self._subtitle.value = f"Across {len(accounts)} active account(s)"
-        self._today.value = format_currency(spent_today, self._currency)
 
+        self._update_spent_today(spent_today, settings)
         self._rebuild_per_account(accounts)
         self._rebuild_pie()
         self._rebuild_chart()
         self._rebuild_recent()
-        self._update_limit_pill(spent_today, settings)
-        self._apply_visibility()
+        self._apply_layout()
 
         self._safe_update(self.control)
         log.debug("Dashboard refreshed (total=%.2f, today=%.2f)", total, spent_today)
 
-    # --- balance masking (eye toggle) ----------------------------------------
-    def _money(self, value: float) -> str:
-        """Format a balance, or mask it behind the eye toggle."""
-        if self._masked:
-            return _MASK_TEXT
-        return format_currency(value, self._currency)
+    # --- per-item balance masking --------------------------------------------
+    def _fmt(self, value: float, masked: bool) -> str:
+        return _MASK_TEXT if masked else format_currency(value, self._currency)
 
-    def _toggle_mask(self) -> None:
-        self._masked = not self._masked
-        self._prefs.set(_MASK_KEY, "1" if self._masked else "0")
+    def _load_mask(self) -> None:
+        raw = self._prefs.get_json(_MASK_KEY, {}) or {}
+        self._mask_total = bool(raw.get("total", False))
+        self._mask_spent = bool(raw.get("spent", False))
+        self._mask_accounts = {
+            str(k): bool(v) for k, v in (raw.get("accounts") or {}).items()
+        }
+
+    def _save_mask(self) -> None:
+        self._prefs.set_json(
+            _MASK_KEY,
+            {
+                "total": self._mask_total,
+                "spent": self._mask_spent,
+                "accounts": self._mask_accounts,
+            },
+        )
+
+    def _toggle_total(self) -> None:
+        self._mask_total = not self._mask_total
+        self._save_mask()
         self.refresh()
 
-    def _sync_eye_icon(self) -> None:
-        self._eye_btn.icon = (
-            ft.Icons.VISIBILITY_OFF_OUTLINED
-            if self._masked
-            else ft.Icons.VISIBILITY_OUTLINED
-        )
-        self._eye_btn.tooltip = "Show balances" if self._masked else "Hide balances"
+    def _toggle_spent(self) -> None:
+        self._mask_spent = not self._mask_spent
+        self._save_mask()
+        self.refresh()
 
-    # --- spending-limit pill -------------------------------------------------
-    def _update_limit_pill(self, spent_today: float, settings) -> None:
+    def _toggle_account(self, account_id: int) -> None:
+        key = str(account_id)
+        self._mask_accounts[key] = not self._mask_accounts.get(key, False)
+        self._save_mask()
+        self.refresh()
+
+    @staticmethod
+    def _sync_eye(btn: ft.IconButton, masked: bool) -> None:
+        btn.icon = (
+            ft.Icons.VISIBILITY_OFF_OUTLINED if masked else ft.Icons.VISIBILITY_OUTLINED
+        )
+        btn.tooltip = "Show" if masked else "Hide"
+
+    # --- spent-today + embedded daily limit ----------------------------------
+    def _update_spent_today(self, spent_today: float, settings) -> None:
+        self._today.value = self._fmt(spent_today, self._mask_spent)
+        self._sync_eye(self._spent_eye, self._mask_spent)
         limit = settings.daily_limit
-        if not settings.daily_limit_on or limit <= 0:
-            self._limit_pill.visible = False
+        active = bool(settings.daily_limit_on and limit > 0)
+        # Show the bar + limit text only when a limit is set and not masked.
+        show = active and not self._mask_spent
+        self._spent_bar.visible = show
+        self._spent_limit_text.visible = show
+        if not active:
+            self._today.color = None
             return
-        self._limit_pill.visible = True
         ratio = spent_today / limit if limit else 0.0
-        pct = int(round(ratio * 100))
         # Color bands: <50 green, 50-79 yellow, 80-99 orange, >=100 red.
         if ratio >= 1.0:
             color = ft.Colors.RED_400
@@ -282,19 +326,30 @@ class DashboardView:
             color = ft.Colors.AMBER_600
         else:
             color = ft.Colors.GREEN_500
-        self._limit_pill.bgcolor = ft.Colors.with_opacity(0.14, color)
-        self._limit_label.value = (
-            f"{format_currency(spent_today, self._currency)}"
-            f" / {format_currency(limit, self._currency)}  ·  {pct}%"
+        self._today.color = None if self._mask_spent else color
+        self._spent_bar.value = max(0.0, min(1.0, ratio))
+        self._spent_bar.color = color
+        self._spent_limit_text.value = (
+            f"of {format_currency(limit, self._currency)} limit"
         )
-        self._limit_label.color = color
-        self._limit_bar.bgcolor = color
-        self._limit_bar.width = max(0.0, min(1.0, ratio)) * 72
 
-    def _apply_visibility(self) -> None:
+    # --- layout (user-chosen order + visibility) -----------------------------
+    def _apply_layout(self) -> None:
+        order = self._widget_order()
+        self.control.controls = [self._header] + [self._widgets[k] for k in order]
         cfg = self._widget_config()
         for key, control in self._widgets.items():
             control.visible = cfg.get(key, True)
+
+    def _widget_order(self) -> List[str]:
+        keys = [k for k, _ in _WIDGETS]
+        stored = self._prefs.get_json(_ORDER_KEY, None)
+        if not stored:
+            return keys
+        # Keep stored order for known keys; append any new widgets at the end.
+        ordered = [k for k in stored if k in keys]
+        ordered += [k for k in keys if k not in ordered]
+        return ordered
 
     def _widget_config(self) -> Dict[str, bool]:
         stored = self._prefs.get_json(_PREF_KEY, {})
@@ -307,24 +362,37 @@ class DashboardView:
                 ft.Text("No accounts yet.", size=12, color=ft.Colors.GREY_500)
             ]
             return
-        self._per_account.controls = [
-            ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                controls=[
-                    ft.Text(
-                        a.name,
-                        expand=True,
-                        max_lines=1,
-                        overflow=ft.TextOverflow.ELLIPSIS,
-                    ),
-                    ft.Text(
-                        self._money(a.balance),
-                        weight=ft.FontWeight.W_600,
-                    ),
-                ],
+        rows: List[ft.Control] = []
+        for a in accounts:
+            masked = self._mask_accounts.get(str(a.id), False)
+            rows.append(
+                ft.Row(
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Text(
+                            a.name,
+                            expand=True,
+                            max_lines=1,
+                            overflow=ft.TextOverflow.ELLIPSIS,
+                        ),
+                        ft.Text(
+                            self._fmt(a.balance, masked),
+                            weight=ft.FontWeight.W_600,
+                        ),
+                        ft.IconButton(
+                            icon=(
+                                ft.Icons.VISIBILITY_OFF_OUTLINED
+                                if masked
+                                else ft.Icons.VISIBILITY_OUTLINED
+                            ),
+                            icon_size=18,
+                            tooltip="Show" if masked else "Hide",
+                            on_click=lambda _, aid=a.id: self._toggle_account(aid),
+                        ),
+                    ],
+                )
             )
-            for a in accounts
-        ]
+        self._per_account.controls = rows
 
     # --- top-categories donut ------------------------------------------------
     def _rebuild_pie(self) -> None:
@@ -534,27 +602,74 @@ class DashboardView:
 
     # --- dialogs -------------------------------------------------------------
     def _open_customize_dialog(self) -> None:
+        labels = dict(_WIDGETS)
         cfg = self._widget_config()
-        switches = {
-            key: ft.Switch(label=label, value=cfg.get(key, True))
-            for key, label in _WIDGETS
-        }
+        work = self._widget_order()  # mutable working copy of the order
+        switches = {key: ft.Switch(value=cfg.get(key, True)) for key in work}
+        list_col = ft.Column(tight=True, spacing=2)
+
+        def move(index: int, delta: int) -> None:
+            target = index + delta
+            if 0 <= target < len(work):
+                work[index], work[target] = work[target], work[index]
+                render()
+
+        def render() -> None:
+            rows: List[ft.Control] = []
+            for i, key in enumerate(work):
+                rows.append(
+                    ft.Row(
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.IconButton(
+                                icon=ft.Icons.ARROW_UPWARD,
+                                icon_size=18,
+                                disabled=i == 0,
+                                tooltip="Move up",
+                                on_click=lambda _, i=i: move(i, -1),
+                            ),
+                            ft.IconButton(
+                                icon=ft.Icons.ARROW_DOWNWARD,
+                                icon_size=18,
+                                disabled=i == len(work) - 1,
+                                tooltip="Move down",
+                                on_click=lambda _, i=i: move(i, 1),
+                            ),
+                            ft.Text(labels[key], expand=True, size=13),
+                            switches[key],
+                        ],
+                    )
+                )
+            list_col.controls = rows
+            self._safe_update(list_col)
+
+        render()
 
         def save(_: ft.ControlEvent) -> None:
+            self._prefs.set_json(_ORDER_KEY, list(work))
             self._prefs.set_json(
-                _PREF_KEY, {key: bool(sw.value) for key, sw in switches.items()}
+                _PREF_KEY, {key: bool(switches[key].value) for key in work}
             )
             self._page.pop_dialog()
-            self._apply_visibility()
+            self._apply_layout()
             self._safe_update(self.control)
 
         dialog = ft.AlertDialog(
             modal=True,
             title=ft.Text("Customize dashboard"),
             content=ft.Container(
-                width=320,
+                width=340,
                 content=ft.Column(
-                    [switches[key] for key, _ in _WIDGETS], tight=True, spacing=6
+                    tight=True,
+                    spacing=8,
+                    controls=[
+                        ft.Text(
+                            "Reorder with the arrows; toggle to show or hide.",
+                            size=12,
+                            color=ft.Colors.GREY_600,
+                        ),
+                        list_col,
+                    ],
                 ),
             ),
             actions=[
