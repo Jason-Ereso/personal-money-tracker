@@ -12,11 +12,15 @@ for the full design, and [`CLAUDE.md`](CLAUDE.md) for contributor/agent guidance
   every change logged.
 - **Inter-account transfers** (ATM withdrawal, e-wallet → bank) and **delete/undo** of
   expenses with a balance refund — both recorded in the account history.
-- **Dashboard** — total balance, spent today, customizable widgets, recent expenses.
+- **Dashboard** — total balance, spent today, customizable (reorderable) widgets, per-item
+  balance masking, a top-categories donut, and recent expenses.
 - **Daily spending-limit** and **negative-balance** warnings.
-- **Reports & Export** — filter by date / account / category, expandable preview, and export
-  to **CSV, Excel, HTML, JSON, PDF**. Reports include expenses, transfers and refunds with a
-  Type column; the headline total stays spending-only.
+- **Reports & Export** — filter by date / account / category, a collapsible **Charts** section
+  (category donut + spending-over-time bars), expandable preview, and export to **CSV, Excel,
+  HTML, JSON, PDF**. Reports include expenses, transfers and refunds with a Type column; the
+  headline total stays spending-only.
+- **Charts without native deps** — donut and bar charts are hand-drawn with `flet.canvas`
+  (Flet ships no chart controls), so the APK stays pure-Python.
 - **100% offline**, all data on-device.
 
 ## Setup (Windows)
@@ -111,6 +115,7 @@ Cross-cutting: config (paths) + core (logging -> Admin Console)
     │   └── pdf.py                   # pure-Python PDF table writer
     ├── ui/
     │   ├── theme.py                 # Material theme (green seed)
+    │   ├── charts.py                # canvas donut + bar chart (shared by dashboard & reports)
     │   ├── app_shell.py             # bottom NavigationBar + view switching
     │   └── views/                   # dashboard, add-expense, accounts, reports, console
     └── utils/
