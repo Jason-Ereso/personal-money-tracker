@@ -147,7 +147,6 @@ class AddExpenseView:
             scroll=ft.ScrollMode.AUTO,
             expand=True,
             controls=[
-                ft.Text("Add Expense", size=24, weight=ft.FontWeight.BOLD),
                 self._no_accounts,
                 self._item,
                 self._amount,
