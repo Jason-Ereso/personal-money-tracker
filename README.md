@@ -73,7 +73,7 @@ $env:Path             = 'C:\dev\android-sdk\platform-tools;' + $env:Path
 
 Requirements / gotchas: Flutter + Android SDK (platform & build-tools 36), **JDK 17** (not the
 system JDK 25). The first build of a new Flutter version is slow and may prompt
-`Proceed? [y/n]` (the wrapper answers it). Installing to Xiaomi/MIUI needs USB debugging +
+`Proceed? [y/n]` (the wrapper answers it). Installing to android needs USB debugging +
 "Install via USB" enabled, and you may have to approve an on-phone install prompt.
 
 ## Architecture
