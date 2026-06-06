@@ -60,6 +60,8 @@ class AddExpenseView:
             prefix=ft.Text(currency_symbol(self._currency)),
         )
         # menu_height caps the open dropdown to ~6 rows (each ~48px) and scrolls.
+        # expand=True makes the dropdown fill the row (Dropdowns ignore the column's
+        # STRETCH, unlike TextFields); the ⋮ menu sits at the end of the same row.
         self._category = ft.Dropdown(
             label="Category", options=[], expand=True, menu_height=288
         )
@@ -85,43 +87,63 @@ class AddExpenseView:
                 ),
             ],
         )
-        self._account = ft.Dropdown(label="Pay from", options=[])
+        # expand + Row wrapper so the dropdown fills the screen width like the fields.
+        self._account = ft.Dropdown(label="Pay from", options=[], expand=True)
+        self._account_row = ft.Row(controls=[self._account])
         self._note = ft.TextField(label="Note (optional)", multiline=True, min_lines=1)
 
         # Image attachment: a thumbnail (hidden until set) + attach/clear buttons.
         self._thumb = ft.Image(
-            src="", width=88, height=88, fit=ft.BoxFit.COVER,
+            src="", width=150, height=150, fit=ft.BoxFit.COVER,
             border_radius=8, visible=False,
         )
+
         self._clear_image_btn = ft.IconButton(
             icon=ft.Icons.CLOSE,
+            icon_color=ft.Colors.WHITE,
+            icon_size=18,
+            bgcolor=ft.Colors.with_opacity(0.45, ft.Colors.BLACK),  # circular, matches hover
             tooltip="Remove image",
             visible=False,
             on_click=lambda _: self._clear_image(),
         )
+
         # Buttons on top; the attached-image thumbnail sits on its own row below.
         self._thumb_row = ft.Row(
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            spacing=8,
-            visible=False,
-            controls=[self._thumb, self._clear_image_btn],
-        )
+        alignment=ft.MainAxisAlignment.CENTER,
+        visible=False,
+        controls=[
+            ft.Stack(
+                width=150,            # match the image size below
+                height=150,
+                controls=[
+                    self._thumb,
+                    ft.Container(
+                        top=0,
+                        right=0,
+                        content=self._clear_image_btn,
+                    ),
+                ],
+            )
+        ],
+    )
+
         self._image_row = ft.Column(
             spacing=10,
             controls=[
                 ft.Row(
-                    wrap=True,
                     spacing=8,
-                    run_spacing=8,
                     controls=[
                         ft.OutlinedButton(
                             content="Camera",
                             icon=ft.Icons.PHOTO_CAMERA_OUTLINED,
+                            expand=True,
                             on_click=self._on_capture_image,
                         ),
                         ft.OutlinedButton(
                             content="Gallery",
                             icon=ft.Icons.IMAGE_OUTLINED,
+                            expand=True,
                             on_click=self._on_attach_image,
                         ),
                     ],
@@ -146,12 +168,15 @@ class AddExpenseView:
             spacing=16,
             scroll=ft.ScrollMode.AUTO,
             expand=True,
+            # Stretch every child to the same full width: uniform input boxes and a
+            # full-width Save button beneath the Camera/Gallery row.
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             controls=[
                 self._no_accounts,
                 self._item,
                 self._amount,
                 self._category_row,
-                self._account,
+                self._account_row,
                 self._note,
                 self._image_row,
                 self._save_btn,
@@ -185,21 +210,27 @@ class AddExpenseView:
     def _on_save(self, _: ft.ControlEvent) -> None:
         self._clear_errors()
 
+        # Collect every problem so the pop-up can list them all at once (the
+        # fields are also flagged inline).
+        problems: list[str] = []
+
         item = (self._item.value or "").strip()
         if not item:
             self._item.error_text = "Required"
-            self._safe_update(self._item)
-            return
+            problems.append("Item / product is required.")
 
         amount = parse_amount(self._amount.value or "")
         if amount is None:
             self._amount.error_text = "Enter an amount greater than 0"
-            self._safe_update(self._amount)
-            return
+            problems.append("Enter an amount greater than 0.")
 
         if not self._account.value:
             self._account.error_text = "Pick an account"
-            self._safe_update(self._account)
+            problems.append("Pick an account to pay from.")
+
+        if problems:
+            self._safe_update(self.control)
+            self._open_required_dialog(problems)
             return
 
         account = self._accounts.get(int(self._account.value))
@@ -231,6 +262,31 @@ class AddExpenseView:
             return
 
         self._commit(item, amount)
+
+    def _open_required_dialog(self, problems: list[str]) -> None:
+        rows = [
+            ft.Row(
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=8,
+                controls=[
+                    ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.RED_400, size=18),
+                    ft.Text(p, expand=True),
+                ],
+            )
+            for p in problems
+        ]
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Missing information"),
+            content=ft.Container(
+                width=320, content=ft.Column(rows, tight=True, spacing=12)
+            ),
+            actions=[
+                ft.FilledButton(content="OK", on_click=lambda _: self._page.pop_dialog()),
+            ],
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+        self._page.show_dialog(dialog)
 
     def _open_warning_dialog(self, warnings, item: str, amount: float) -> None:
         rows = [
