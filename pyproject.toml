@@ -1,6 +1,6 @@
 [project]
 name = "money-tracker"
-version = "0.3.0"
+version = "0.3.1"
 description = "Offline Android expense tracker built with Flet."
 requires-python = ">=3.12"
 dependencies = [
